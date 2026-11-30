@@ -154,6 +154,17 @@ Structure load from `db/clickhouse_structure.sql` file:
     $ rake db:structure:dump  
     $ rake db:structure:load
 
+### Dictionaries in the schema dump
+
+The schema dump recreates dictionaries with `create_dictionary`, ordered after the tables they read from and before
+any view. Loading it over an existing database first drops every dumped dictionary, and every dumped table that depends
+on one. A dictionary in the target database that isn't in the dump (one that was removed, or is listed in
+`ignore_tables`) isn't dropped, and ClickHouse refuses to drop a table it reads from, so load into a database that
+matches the dump or start from an empty one.
+
+A dictionary whose source has a password can't be dumped, because ClickHouse masks the password in `SHOW CREATE`.
+Keep the credentials in a named collection and reference it from the source, e.g. `SOURCE(CLICKHOUSE(NAME my_collection TABLE 'source'))`.
+
 ### RSpec
 
 For auto truncate tables before each test add to `spec/rails_helper.rb` file:
