@@ -276,6 +276,24 @@ RSpec.describe 'Schema dump round-trip' do
       end
     end
 
+    context 'when the dictionary source has a password' do
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE DICTIONARY rt_secret_dict (`id` UInt64, `name` String)
+          PRIMARY KEY id
+          SOURCE(CLICKHOUSE(HOST 'localhost' USER 'reader' PASSWORD 's3cret' TABLE 'rt_src'))
+          LAYOUT(HASHED())
+          LIFETIME(MIN 0 MAX 3600)
+        SQL
+      end
+
+      after { connection.execute('DROP DICTIONARY IF EXISTS rt_secret_dict') }
+
+      it 'refuses to dump the masked password' do
+        expect { dump }.to raise_error(StandardError, /rt_secret_dict.*NAMED COLLECTION/)
+      end
+    end
+
     context 'when a table uses the Dictionary engine' do
       before { connection.execute('CREATE TABLE rt_dict_table (`id` UInt64, `name` String) ENGINE = Dictionary(rt_dict)') }
 

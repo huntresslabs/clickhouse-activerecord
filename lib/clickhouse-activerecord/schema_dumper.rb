@@ -52,6 +52,11 @@ module ClickhouseActiverecord
 
     def dictionary(dictionary, stream)
       body = @connection.show_create_dictionary(dictionary).sub(DICTIONARY_PREFIX, '')
+      if body.include?("'[HIDDEN]'")
+        raise StandardError,
+              "Dictionary '#{dictionary}' has a source password that ClickHouse masks in SHOW CREATE, so its dump " \
+              'would not load. Move the credentials into a NAMED COLLECTION and reference it from the SOURCE.'
+      end
       stream.puts "  create_dictionary #{dictionary.inspect}, #{body.inspect}"
       stream.puts
     end
