@@ -142,7 +142,7 @@ module ActiveRecord
         end
 
         def dictionaries(name = nil)
-          result = do_system_execute("SHOW TABLES WHERE engine = 'Dictionary'", name)
+          result = do_system_execute('SELECT name FROM system.dictionaries WHERE database = currentDatabase() ORDER BY name', name)
           return [] if result.nil?
           result['data'].flatten
         end

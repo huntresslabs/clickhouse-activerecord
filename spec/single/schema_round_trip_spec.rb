@@ -226,6 +226,16 @@ RSpec.describe 'Schema dump round-trip' do
       end
     end
 
+    context 'when a table uses the Dictionary engine' do
+      before { connection.execute('CREATE TABLE rt_dict_table (`id` UInt64, `name` String) ENGINE = Dictionary(rt_dict)') }
+
+      after { connection.execute('DROP TABLE IF EXISTS rt_dict_table') }
+
+      it 'does not dump the table as a dictionary' do
+        expect(dump.lines.grep(/_dictionary "rt_dict_table"/)).to be_empty
+      end
+    end
+
     context 'when a view reads the dictionary' do
       before { connection.execute('CREATE VIEW rt_dict_view AS SELECT id, name FROM rt_dict') }
 
