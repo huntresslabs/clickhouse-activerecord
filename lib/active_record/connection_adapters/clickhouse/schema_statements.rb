@@ -147,6 +147,10 @@ module ActiveRecord
           result['data'].flatten
         end
 
+        def show_create_dictionary(name)
+          do_system_execute("SHOW CREATE DICTIONARY #{quote_dictionary_name(name)}")['data'].first.first
+        end
+
         def functions
           result = do_system_execute("SELECT name FROM system.functions WHERE origin = 'SQLUserDefined' ORDER BY name")
           return [] if result.nil?

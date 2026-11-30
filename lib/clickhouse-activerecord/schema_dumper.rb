@@ -1,5 +1,8 @@
 module ClickhouseActiverecord
   class SchemaDumper < ::ActiveRecord::ConnectionAdapters::SchemaDumper
+    IDENTIFIER = /`(?:\\.|[^`\\])*`|[^`.\s]+/
+    DICTIONARY_PREFIX = /\ACREATE DICTIONARY (?:#{IDENTIFIER})\.(?:#{IDENTIFIER})\s*/
+
     attr_accessor :simple
 
     class << self
@@ -48,7 +51,7 @@ module ClickhouseActiverecord
     end
 
     def dictionary(dictionary, stream)
-      body = @connection.show_create_table(dictionary).sub(/\ACREATE DICTIONARY (?:`[^`]*`|\S+) /, '')
+      body = @connection.show_create_dictionary(dictionary).sub(DICTIONARY_PREFIX, '')
       stream.puts "  create_dictionary #{dictionary.inspect}, #{body.inspect}"
       stream.puts
     end

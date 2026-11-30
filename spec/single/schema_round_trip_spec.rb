@@ -226,6 +226,56 @@ RSpec.describe 'Schema dump round-trip' do
       end
     end
 
+    context 'when the dictionary source query names the database' do
+      let(:create_query) do
+        lambda do
+          connection.select_value(
+            "SELECT create_table_query FROM system.tables WHERE database = currentDatabase() AND name = 'rt_query_dict'"
+          )
+        end
+      end
+
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE DICTIONARY rt_query_dict (`id` UInt64, `name` String)
+          PRIMARY KEY id
+          SOURCE(CLICKHOUSE(QUERY 'SELECT id, name FROM #{connection.database}.rt_src WHERE name != ''a  b'''))
+          LAYOUT(HASHED())
+          LIFETIME(MIN 0 MAX 3600)
+        SQL
+      end
+
+      after { connection.execute('DROP DICTIONARY IF EXISTS rt_query_dict') }
+
+      it 'recreates the source query unchanged' do
+        original = create_query.call
+
+        ActiveRecord::Migration.suppress_messages { eval(dump) } # rubocop:disable Security/Eval
+
+        expect(create_query.call).to eq(original)
+      end
+    end
+
+    context 'when the dictionary name contains a backtick' do
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE DICTIONARY `rt\\`dict` (`id` UInt64, `name` String)
+          PRIMARY KEY id
+          SOURCE(CLICKHOUSE(TABLE 'rt_src'))
+          LAYOUT(HASHED())
+          LIFETIME(MIN 0 MAX 3600)
+        SQL
+      end
+
+      after { connection.execute('DROP DICTIONARY IF EXISTS `rt\\`dict`') }
+
+      it 'loads its dump over a database that still has the dictionary' do
+        ActiveRecord::Migration.suppress_messages { eval(dump) } # rubocop:disable Security/Eval
+
+        expect(connection.dictionaries).to include('rt`dict')
+      end
+    end
+
     context 'when a table uses the Dictionary engine' do
       before { connection.execute('CREATE TABLE rt_dict_table (`id` UInt64, `name` String) ENGINE = Dictionary(rt_dict)') }
 
