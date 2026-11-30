@@ -4,6 +4,7 @@ module ClickhouseActiverecord
   class SchemaDumper < ::ActiveRecord::ConnectionAdapters::SchemaDumper
     IDENTIFIER = /`(?:\\.|[^`\\])*`|[^`.\s]+/
     DICTIONARY_PREFIX = /\ACREATE DICTIONARY (?:#{IDENTIFIER})\.(?:#{IDENTIFIER})\s*/
+    MASKED_SOURCE_PASSWORD = /^SOURCE\(.*\bPASSWORD '\[HIDDEN\]'/
 
     attr_accessor :simple
 
@@ -63,7 +64,7 @@ module ClickhouseActiverecord
 
     def dictionary(dictionary, stream)
       body = @connection.show_create_dictionary(dictionary).sub(DICTIONARY_PREFIX, '')
-      if body.include?("'[HIDDEN]'")
+      if body.match?(MASKED_SOURCE_PASSWORD)
         raise StandardError,
               "Dictionary '#{dictionary}' has a source password that ClickHouse masks in SHOW CREATE, so its dump " \
               'would not load. Move the credentials into a NAMED COLLECTION and reference it from the SOURCE.'

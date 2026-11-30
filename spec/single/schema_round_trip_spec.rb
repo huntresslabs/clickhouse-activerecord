@@ -294,6 +294,28 @@ RSpec.describe 'Schema dump round-trip' do
       end
     end
 
+    context "when a dictionary attribute defaults to '[HIDDEN]'" do
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE DICTIONARY rt_hidden_dict (`id` UInt64, `name` String DEFAULT '[HIDDEN]')
+          PRIMARY KEY id
+          SOURCE(CLICKHOUSE(TABLE 'rt_src'))
+          LAYOUT(HASHED())
+          LIFETIME(MIN 0 MAX 3600)
+        SQL
+      end
+
+      after { connection.execute('DROP DICTIONARY IF EXISTS rt_hidden_dict') }
+
+      it 'loads its dump over a database that still has the dictionary' do
+        original = connection.show_create_table('rt_hidden_dict')
+
+        ActiveRecord::Migration.suppress_messages { eval(dump) } # rubocop:disable Security/Eval
+
+        expect(connection.show_create_table('rt_hidden_dict')).to eq(original)
+      end
+    end
+
     shared_examples 'a dependent of the dictionary' do |dependent, drops|
       it 'loads its dump over a database that still has it' do
         original = connection.show_create_table(dependent)
