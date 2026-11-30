@@ -35,5 +35,24 @@ RSpec.describe 'Cluster schema dump round-trip' do
 
       expect(connection.show_create_table('rt_dict')).to eq(original)
     end
+
+    context 'when a table column defaults to a dictionary lookup' do
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE TABLE rt_enriched ON CLUSTER #{cluster} (`id` UInt64, `name` String DEFAULT dictGet('rt_dict', 'name', id))
+          ENGINE = MergeTree ORDER BY id
+        SQL
+      end
+
+      after { connection.execute("DROP TABLE IF EXISTS rt_enriched ON CLUSTER #{cluster} SYNC") }
+
+      it 'loads its dump over a cluster that still has the table on every node' do
+        original = connection.show_create_table('rt_enriched')
+
+        ActiveRecord::Migration.suppress_messages { eval(dump) } # rubocop:disable Security/Eval
+
+        expect(connection.show_create_table('rt_enriched')).to eq(original)
+      end
+    end
   end
 end

@@ -294,6 +294,26 @@ RSpec.describe 'Schema dump round-trip' do
       end
     end
 
+    shared_examples 'a dependent of the dictionary' do |dependent, drops|
+      it 'loads its dump over a database that still has it' do
+        original = connection.show_create_table(dependent)
+
+        ActiveRecord::Migration.suppress_messages { eval(dump) } # rubocop:disable Security/Eval
+
+        expect(connection.show_create_table(dependent)).to eq(original)
+      end
+
+      it 'loads its dump into an empty database' do
+        original = connection.show_create_table(dependent)
+        schema = dump
+        drops.each { |sql| connection.execute(sql) }
+
+        ActiveRecord::Migration.suppress_messages { eval(schema) } # rubocop:disable Security/Eval
+
+        expect(connection.show_create_table(dependent)).to eq(original)
+      end
+    end
+
     context 'when a table uses the Dictionary engine' do
       before { connection.execute('CREATE TABLE rt_dict_table (`id` UInt64, `name` String) ENGINE = Dictionary(rt_dict)') }
 
@@ -302,6 +322,40 @@ RSpec.describe 'Schema dump round-trip' do
       it 'does not dump the table as a dictionary' do
         expect(dump.lines.grep(/_dictionary "rt_dict_table"/)).to be_empty
       end
+
+      it_behaves_like 'a dependent of the dictionary', 'rt_dict_table',
+                      ['DROP TABLE rt_dict_table', 'DROP DICTIONARY rt_dict', 'DROP TABLE rt_src']
+    end
+
+    context 'when another dictionary reads the dictionary' do
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE DICTIONARY rt_dict_chained (`id` UInt64, `name` String)
+          PRIMARY KEY id
+          SOURCE(CLICKHOUSE(TABLE 'rt_dict'))
+          LAYOUT(HASHED())
+          LIFETIME(MIN 0 MAX 3600)
+        SQL
+      end
+
+      after { connection.execute('DROP DICTIONARY IF EXISTS rt_dict_chained') }
+
+      it_behaves_like 'a dependent of the dictionary', 'rt_dict_chained',
+                      ['DROP DICTIONARY rt_dict_chained', 'DROP DICTIONARY rt_dict', 'DROP TABLE rt_src']
+    end
+
+    context 'when a table column defaults to a dictionary lookup' do
+      before do
+        connection.execute(<<~SQL.squish)
+          CREATE TABLE rt_enriched (`id` UInt64, `name` String DEFAULT dictGet('rt_dict', 'name', id))
+          ENGINE = MergeTree ORDER BY id
+        SQL
+      end
+
+      after { connection.execute('DROP TABLE IF EXISTS rt_enriched') }
+
+      it_behaves_like 'a dependent of the dictionary', 'rt_enriched',
+                      ['DROP TABLE rt_enriched', 'DROP DICTIONARY rt_dict', 'DROP TABLE rt_src']
     end
 
     context 'when a view reads the dictionary' do

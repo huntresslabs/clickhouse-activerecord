@@ -147,6 +147,19 @@ module ActiveRecord
           result['data'].flatten
         end
 
+        # Tables and dictionaries mapped to the ones in this database that must exist before they can be created.
+        def loading_dependencies(name = nil)
+          sql = <<~SQL.squish
+            SELECT name, arrayFilter((dependency, database) -> database = currentDatabase(),
+                                     loading_dependencies_table, loading_dependencies_database)
+            FROM system.tables
+            WHERE database = currentDatabase()
+          SQL
+          result = do_system_execute(sql, name)
+          return {} if result.nil?
+          result['data'].to_h
+        end
+
         def show_create_dictionary(name)
           do_system_execute("SHOW CREATE DICTIONARY #{quote_dictionary_name(name)}")['data'].first.first
         end

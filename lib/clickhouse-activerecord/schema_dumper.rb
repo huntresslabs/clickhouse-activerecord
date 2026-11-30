@@ -1,3 +1,5 @@
+require 'tsort'
+
 module ClickhouseActiverecord
   class SchemaDumper < ::ActiveRecord::ConnectionAdapters::SchemaDumper
     IDENTIFIER = /`(?:\\.|[^`\\])*`|[^`.\s]+/
@@ -25,29 +27,38 @@ module ClickhouseActiverecord
 
       view_tables = @connection.views.sort
       materialized_view_tables = @connection.materialized_views.sort
-      all_dictionaries = @connection.dictionaries.sort
-      dictionaries = all_dictionaries.reject { |name| ignored?(name) }
-      sorted_tables = @connection.tables.sort - view_tables - materialized_view_tables - all_dictionaries
+      dictionaries = @connection.dictionaries
+      dependencies = @connection.loading_dependencies
+      plain_tables = @connection.tables - view_tables - materialized_view_tables - dictionaries
+      ordered = in_loading_order((plain_tables + dictionaries).reject { |name| ignored?(name) }, dependencies)
 
-      # ClickHouse won't drop a table that a dictionary reads from, so the
-      # dictionaries go first or reloading the schema fails on force: :cascade.
-      dictionaries.each do |dictionary_name|
-        stream.puts "  drop_dictionary #{dictionary_name.inspect}, if_exists: true"
+      # ClickHouse won't drop anything another object still depends on, so every dictionary and
+      # everything that depends on one is dropped up front, dependents first. Otherwise reloading
+      # the schema fails on force: :cascade.
+      dictionary_bound = ordered.select do |name|
+        dictionaries.include?(name) || dependencies.fetch(name, []).intersect?(dictionaries)
       end
-      stream.puts if dictionaries.any?
-
-      sorted_tables.each do |table_name|
-        table(table_name, stream) unless ignored?(table_name)
+      dictionary_bound.reverse_each do |name|
+        drop = dictionaries.include?(name) ? 'drop_dictionary' : 'drop_table'
+        stream.puts "  #{drop} #{name.inspect}, if_exists: true"
       end
+      stream.puts if dictionary_bound.any?
 
-      # After their source tables, before any view that selects from them.
-      dictionaries.each do |dictionary_name|
-        dictionary(dictionary_name, stream)
+      # Before any view, since a view that selects from a dictionary needs it at creation.
+      ordered.each do |name|
+        dictionaries.include?(name) ? dictionary(name, stream) : table(name, stream)
       end
 
       (view_tables + materialized_view_tables).each do |table_name|
         table(table_name, stream) unless ignored?(table_name)
       end
+    end
+
+    # Alphabetical, except that each name comes after everything it depends on.
+    def in_loading_order(names, dependencies)
+      names = names.sort
+      each_dependency = ->(name, &block) { (dependencies.fetch(name, []) & names).sort.each(&block) }
+      TSort.tsort(names.method(:each), each_dependency)
     end
 
     def dictionary(dictionary, stream)
