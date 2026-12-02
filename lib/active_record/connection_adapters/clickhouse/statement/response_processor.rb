@@ -54,9 +54,37 @@ module ActiveRecord
 
           # @return [String, Hash, Array]
           def process_successful_response
-            raise_generic!(@sql) if @body.include?('DB::Exception') && @body.match?(DB_EXCEPTION_REGEXP)
+            if @body.include?('DB::Exception') && (@body.match?(DB_EXCEPTION_REGEXP) || trailing_exception_row?)
+              raise_generic!(@sql)
+            end
 
             format_body_response
+          end
+
+          # When a query fails after ClickHouse has begun streaming rows, the 200
+          # status is already sent, so the exception arrives as the last line of
+          # the body instead: either plain text or a one-element row. Without
+          # this check that line is parsed as a data row, e.g. DESCRIBE TABLE
+          # yields a column with a nil type and schema loading crashes.
+          #
+          # A one-element row is only treated as an exception when the result
+          # does not have exactly one column, so a real single-column value that
+          # happens to read like an exception is still returned.
+          def trailing_exception_row?
+            return false unless @format == 'JSONCompactEachRowWithNamesAndTypes'
+
+            body = @body.rstrip
+            last_line = body[(body.rindex("\n") || -1) + 1..].strip
+            return true if last_line.match?(DB_EXCEPTION_REGEXP)
+
+            row = parse_json_payload(last_line)
+            return false unless row.is_a?(Array) && row.size == 1 && row.first.is_a?(String)
+            return false unless row.first.match?(DB_EXCEPTION_REGEXP)
+
+            names = parse_json_payload(body[0, body.index("\n") || body.size])
+            !(names.is_a?(Array) && names.size == 1)
+          rescue JSON::ParserError
+            false
           end
 
           def raise_generic!(sql = nil)
