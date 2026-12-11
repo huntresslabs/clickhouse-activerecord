@@ -56,6 +56,12 @@ RSpec.describe 'Schema dump round-trip' do
     it_behaves_like 'a lossless round trip'
   end
 
+  context 'with array literal defaults' do
+    let(:ddl) { "CREATE TABLE rt_test (`a` Array(String) DEFAULT [], `b` Array(UInt64) DEFAULT [1, 2], `c` Array(String) DEFAULT ['x', 'it''s']) ENGINE = MergeTree ORDER BY tuple()" }
+
+    it_behaves_like 'a lossless round trip'
+  end
+
   context 'with aggregate functions whose name contains Array' do
     let(:ddl) do
       'CREATE TABLE rt_test (`a` AggregateFunction(groupArray(10), Array(String)), `b` AggregateFunction(groupArray, String)) ' \

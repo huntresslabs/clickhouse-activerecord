@@ -229,6 +229,18 @@ module ClickhouseActiverecord
       column.sql_type[/DateTime(?:64)?\((?:\d+,\s*)?'([^']+)'\)/, 1]&.inspect
     end
 
+    # ClickHouse reports an array default such as `[]` or `[1, 2]` as a bare
+    # literal, which introspection keeps as a String default. Dumped as a value it
+    # loads back as a quoted string (`DEFAULT '[]'`), or as 0 for integer arrays;
+    # dump the literal as an expression so it loads back as the same array.
+    # Function defaults (`array()`) and MATERIALIZED expressions carry
+    # default_function and already dump as expressions.
+    def schema_default(column)
+      return "-> { #{column.default.inspect} }" if column.array? && column.default && column.default_function.nil?
+
+      super
+    end
+
     def schema_aggregate_function(column)
       parts = parse_aggregate_function(column.sql_type)
       return {} if parts.nil?
