@@ -184,7 +184,7 @@ module ClickhouseActiverecord
 
     def schema_limit(column)
       if column.type == :float
-        inner = aggregate_function_inner_type(column.sql_type) || column.sql_type
+        inner = aggregate_function_inner_type(column.sql_type) || column.sql_type.delete_prefix('Nullable(').delete_suffix(')')
         return 4 if inner == 'Float32'
 
         8 if inner == 'Float64'
