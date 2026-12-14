@@ -37,16 +37,22 @@ module ClickhouseActiverecord
     def structure_dump(*args)
       establish_master_connection
 
-      # get all tables
-      tables = connection.execute("SHOW TABLES FROM #{@configuration.database} WHERE name NOT LIKE '.inner_id.%'")['data'].flatten.map do |table|
-        connection.show_create_table(table, single_line: false).gsub("#{@configuration.database}.", '')
+      database = @configuration.database
+
+      # get all tables, by name
+      tables = connection.execute("SHOW TABLES FROM #{database} WHERE name NOT LIKE '.inner_id.%'")['data'].flatten.sort.map do |table|
+        connection.show_create_table(table, single_line: false)
+          .gsub("#{database}.", '')
+          # Buffer and Merge store the database name as a literal; currentDatabase() points them at whichever database loads the dump
+          .gsub(/(ENGINE = (?:Buffer|Merge)\()'#{Regexp.escape(database)}'/, '\1currentDatabase()')
       end.compact
 
-      # sort view to last
-      tables.sort_by! {|table| table.match(/^CREATE\s+(MATERIALIZED\s+)?VIEW/) ? 1 : 0}
+      # sort view to last, keeping the name order within each group
+      tables = tables.partition { |table| !table.match?(/^CREATE\s+(MATERIALIZED\s+)?VIEW/) }.flatten
 
-      # get all functions
+      # get all functions; they are server-wide, so the dump replaces any the server already has
       functions = connection.execute("SELECT create_query FROM system.functions WHERE origin = 'SQLUserDefined' ORDER BY name")['data'].flatten
+        .map { |function| function.sub(/\ACREATE FUNCTION /, 'CREATE OR REPLACE FUNCTION ') }
 
       # put to file
       File.open(args.first, 'w:utf-8') do |file|
