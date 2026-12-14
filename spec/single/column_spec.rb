@@ -4,20 +4,16 @@ require 'active_record/connection_adapters/clickhouse/column'
 
 RSpec.describe ActiveRecord::ConnectionAdapters::Clickhouse::Column do
   describe '#==' do
+    # Real objects, not doubles: on Rails 8.1 Column.new dedupes through a
+    # process-wide registry keyed by the column's hash, so a double from one
+    # example can be compared against in a later one.
     let(:type_metadata) do
-      instance_double(
-        ActiveRecord::ConnectionAdapters::SqlTypeMetadata,
-        sql_type: 'DateTime64(3)',
-        type: :timestamp,
-        limit: nil,
-        precision: 3,
-        scale: nil
-      )
+      ActiveRecord::ConnectionAdapters::SqlTypeMetadata.new(sql_type: 'DateTime64(3)', type: :datetime, precision: 3)
     end
 
     # Rails 8.1 added cast_type as the second positional argument to Column#initialize.
     # Build the argument list the same way the production code does (schema_statements.rb).
-    let(:cast_type) { double('cast_type', mutable?: false, deserialize: nil) }
+    let(:cast_type) { ActiveRecord::Type::DateTime.new(precision: 3) }
     def column_args(name, default, type_meta, null, default_fn)
       args = [name]
       args << cast_type if ActiveRecord.version >= Gem::Version.new('8.1')
@@ -48,13 +44,8 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Clickhouse::Column do
   end
 
   describe '#materialized?' do
-    let(:type_metadata) do
-      instance_double(
-        ActiveRecord::ConnectionAdapters::SqlTypeMetadata,
-        sql_type: 'String', type: :string, limit: nil, precision: nil, scale: nil
-      )
-    end
-    let(:cast_type) { double('cast_type', mutable?: false, deserialize: nil) }
+    let(:type_metadata) { ActiveRecord::ConnectionAdapters::SqlTypeMetadata.new(sql_type: 'String', type: :string) }
+    let(:cast_type) { ActiveRecord::Type::String.new }
     def column_args(name, default, type_meta, null, default_fn)
       args = [name]
       args << cast_type if ActiveRecord.version >= Gem::Version.new('8.1')
