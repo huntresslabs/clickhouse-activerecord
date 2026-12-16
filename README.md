@@ -36,7 +36,15 @@ default: &default
   read_timeout: 300 # change network timeouts, by default 60 seconds
   write_timeout: 300
   keep_alive_timeout: 300
+  settings: # optional ClickHouse settings sent with every request; block and per-query settings override them
+    http_write_exception_in_output_format: 0
 ```
+
+ClickHouse answers `200` and streams rows before a query finishes, so a query that fails midway writes its exception
+into the response body. The adapter raises `ActiveRecord::ActiveRecordError` when it finds one, but it cannot tell an
+exception row from data in a result with a single string column. Setting `http_write_exception_in_output_format: 0`
+makes the server write the exception as text instead (or, on newer servers, close the connection), which the adapter
+always detects. Users with `readonly = 1` cannot change settings, so leave it unset for them.
 
 Alternatively if you wish to pass a custom `Net::HTTP` transport (or any other
 object which supports a `.post()` function with the same parameters as
