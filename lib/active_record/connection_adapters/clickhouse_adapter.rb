@@ -145,7 +145,10 @@ module ActiveRecord
         end
         @connection_parameters = connection
 
-        @connection_config = { user: @config[:username], password: @config[:password], database: @config[:database] }.compact
+        # `settings` go with every request, under any block or per-query settings of the same name.
+        @connection_config = (@config[:settings] || {}).to_h.symbolize_keys
+                               .merge(user: @config[:username], password: @config[:password], database: @config[:database])
+                               .compact
         @debug = @config[:debug] || false
         @response_format = @config[:format] || DEFAULT_RESPONSE_FORMAT
 

@@ -1,5 +1,7 @@
 ### Unreleased
 
+* Raise `ActiveRecord::ActiveRecordError` when a query fails after ClickHouse has started streaming the response, instead of returning the exception as a row (all columns nil), an `"exception"` key, or the raw body
+* Add the `settings` connection parameter: ClickHouse settings sent with every request
 * Add `joins_final` to apply the `FINAL` modifier to joined tables (`INNER JOIN <table> FINAL ON ...`), not just the primary `FROM` table
 * Add `left_joins_final`, the `LEFT OUTER JOIN <table> FINAL ON ...` counterpart of `joins_final`, for FINAL-merged optional joins
 

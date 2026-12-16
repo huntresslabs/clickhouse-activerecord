@@ -10,6 +10,16 @@ module ActiveRecord
 
           DB_EXCEPTION_REGEXP = /\ACode:\s+\d+\.\s+DB::Exception:/.freeze
 
+          # ClickHouse answers 200 and streams rows before a query finishes, so a query that fails after that writes its
+          # exception into the body instead of the status. Depending on the server version and
+          # `http_write_exception_in_output_format`, the body then ends in:
+          #   - plain `Code: N. DB::Exception: ...` text after the last row,
+          #   - an `"exception"` key (JSONCompact), or
+          #   - one extra row holding only the message (JSONCompactEachRowWithNamesAndTypes).
+          # Newer servers with the setting off cut the connection instead, which Net::HTTP raises as EOFError.
+          # Returning any of these as data hands the caller a short result, or a record whose columns are all nil.
+          MID_STREAM_EXCEPTION_REGEXP = /Code:\s+\d+\.\s+DB::Exception:/.freeze
+
           # @param [Net::HTTPResponse] raw_response
           # @param [String, nil] format
           # @param [String] sql
@@ -75,16 +85,22 @@ module ActiveRecord
               @body
             end
           rescue JSON::ParserError
+            exception_at = @body.rindex(MID_STREAM_EXCEPTION_REGEXP)
+            raise_mid_stream_exception!(@body[exception_at..]) if exception_at
             @body
           end
 
           def format_from_json_compact(body)
-            parse_json_payload(body)
+            data = parse_json_payload(body)
+            raise_mid_stream_exception!(data['exception']) if data.is_a?(Hash) && data['exception']
+
+            data
           end
 
           def format_from_json_compact_each_row_with_names_and_types(body)
             rows = body.each_line.map { |row| parse_json_payload(row) }
             names, types, *data = rows
+            verify_rows!(names, types, data)
 
             meta = names.zip(types).map do |name, type|
               {
@@ -97,6 +113,31 @@ module ActiveRecord
               'meta' => meta,
               'data' => data
             }
+          end
+
+          # The exception row has one element, so it only differs in width from a multi-column result. In a one-column
+          # result it is recognised by the message in the last row, unless the column is a string: a String column can
+          # hold that text as data (`SELECT exception FROM system.query_log`). For those, send
+          # `http_write_exception_in_output_format: 0` through the connection's `settings`.
+          def verify_rows!(names, types, data)
+            last_row = data.last
+            if last_row.is_a?(Array) && last_row.size == 1 && last_row.first.is_a?(String) &&
+               last_row.first.match?(DB_EXCEPTION_REGEXP) && !types.first.to_s.match?(/String/)
+              raise_mid_stream_exception!(last_row.first)
+            end
+
+            width = Array(names).size
+            data.each_with_index do |row, index|
+              next if row.is_a?(Array) && row.size == width
+
+              raise_mid_stream_exception!("row #{index} does not match the #{width} result columns: #{row.inspect[0, 500]}")
+            end
+          end
+
+          def raise_mid_stream_exception!(message)
+            raise ActiveRecord::ActiveRecordError,
+                  "ClickHouse failed after it started sending the response: #{message.to_s.strip}" \
+                  "#{"\nQuery: #{@sql}" if @sql}"
           end
 
           def parse_json_payload(payload)
